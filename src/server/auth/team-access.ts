@@ -1,15 +1,13 @@
 import { z } from "zod";
 import { hasOrgPermission } from "@/lib/org-permissions";
 import type { EnsuredUserContext } from "@/middleware/ensure-user/types";
+import { getAccessOwnerEmails } from "@/server/auth/access-owners";
 import { TeamAccessRepository } from "@/server/auth/repositories/TeamAccessRepository";
 import { AppError } from "@/server/lib/errors";
 
 // A teammate opens every project (Admin) or only the picked ones (Member).
-// null picks every project.
-export const teamProjectIdsSchema = z
-  .array(z.string().min(1))
-  .min(1)
-  .nullable();
+// null picks every project. Only an edit may pick none.
+export const teamProjectIdsSchema = z.array(z.string().min(1)).nullable();
 
 type TeamProjectIds = z.infer<typeof teamProjectIdsSchema>;
 
@@ -88,4 +86,22 @@ export async function listTeamPicks(organizationId: string) {
     byMember: groupById(memberPicks),
     byInvitation: groupById(invitationPicks),
   };
+}
+
+/** Cloudflare Access mode: the people who have signed in and aren't listed as
+ *  owners, with the projects each one opens (null opens every project). */
+export async function listAccessMembers(organizationId: string) {
+  const [members, picks] = await Promise.all([
+    TeamAccessRepository.listMembers(organizationId),
+    listTeamPicks(organizationId),
+  ]);
+  const ownerEmails = getAccessOwnerEmails();
+  return members
+    .filter(({ user }) => !ownerEmails?.has(user.email.toLowerCase()))
+    .map((member) => ({
+      ...member,
+      projectIds: hasOrgPermission(member.role, { project: ["accessAll"] })
+        ? null
+        : (picks.byMember.get(member.id) ?? []),
+    }));
 }

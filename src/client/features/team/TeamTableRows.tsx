@@ -13,6 +13,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/client/components/ui/dropdown-menu";
+import { usesBetterAuthClient } from "@/lib/auth-mode";
 import { hasOrgPermission } from "@/lib/org-permissions";
 
 const ROLE_LABELS: Record<string, string> = {
@@ -222,11 +223,16 @@ export function MemberMenu({
   });
   // Owners are protected server-side (only an owner can touch an owner; the
   // last owner can't be removed) — don't render controls that would just 403.
-  const canRemove = canManageTeam && !isSelf && (!memberIsOwner || isOwner);
-  // Owners can always remove, so these only ever add to the remove menu.
-  const canTransferOwnership = isOwner && !isSelf && !memberIsOwner;
+  // Behind Cloudflare Access, the Access policy removes people.
+  const canRemove =
+    canManageTeam &&
+    !isSelf &&
+    (!memberIsOwner || isOwner) &&
+    usesBetterAuthClient();
+  const canTransferOwnership =
+    isOwner && !isSelf && !memberIsOwner && usesBetterAuthClient();
   const canEditAccess = canManageTeam && !isSelf && !memberIsOwner;
-  if (!canRemove) return null;
+  if (!canRemove && !canEditAccess) return null;
 
   return (
     <RowMenu label={`Actions for ${member.user.email}`}>
@@ -242,14 +248,16 @@ export function MemberMenu({
           Transfer ownership
         </DropdownMenuItem>
       ) : null}
-      <DropdownMenuItem
-        variant="destructive"
-        disabled={isRemoving}
-        onClick={onRemove}
-      >
-        <TrashIcon />
-        Remove member
-      </DropdownMenuItem>
+      {canRemove ? (
+        <DropdownMenuItem
+          variant="destructive"
+          disabled={isRemoving}
+          onClick={onRemove}
+        >
+          <TrashIcon />
+          Remove member
+        </DropdownMenuItem>
+      ) : null}
     </RowMenu>
   );
 }
